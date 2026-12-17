@@ -28,7 +28,6 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
-enum class Quality(val label: String) { BEST("Best"), P1080("1080p"), P720("720p"), P480("480p"), AUDIO("MP3") }
 enum class LState { FETCHING, READY, ERROR }
 enum class Status { QUEUED, RUNNING, FAILED, CANCELED }
 
@@ -39,9 +38,13 @@ class Link(val id: String, val url: String) {
     var uploader by mutableStateOf<String?>(null)
     var state by mutableStateOf(LState.FETCHING)
     var error by mutableStateOf("")
+    /** Heights offered by the site (e.g. 1080, 720). */
+    var heights by mutableStateOf<List<Int>>(emptyList())
+    /** 0 = best, -1 = audio only (MP3), otherwise a max height. */
+    var quality by mutableIntStateOf(0)
 }
 
-class Job(val link: Link, val quality: Quality) {
+class Job(val link: Link, val quality: Int) {
     val id: String = UUID.randomUUID().toString()
     var title by mutableStateOf(link.title ?: Manager.host(link.url))
     var progress by mutableFloatStateOf(0f)
@@ -86,6 +89,7 @@ object Manager {
                     l.thumb = j.optString("thumb").ifEmpty { null }
                     l.uploader = j.optString("up").ifEmpty { null }
                     l.duration = j.optInt("dur", 0)
+                    j.optJSONArray("h")?.let { h -> l.heights = (0 until h.length()).map { k -> h.getInt(k) } }
                     l.state = if (l.title != null) LState.READY else LState.FETCHING
                     links.add(l)
                 }
@@ -109,7 +113,8 @@ object Manager {
             val la = JSONArray()
             links.toList().forEach {
                 la.put(JSONObject().put("id", it.id).put("url", it.url).put("title", it.title ?: "")
-                    .put("thumb", it.thumb ?: "").put("up", it.uploader ?: "").put("dur", it.duration))
+                    .put("thumb", it.thumb ?: "").put("up", it.uploader ?: "").put("dur", it.duration)
+                    .put("h", JSONArray(it.heights)))
             }
             val da = JSONArray()
             done.toList().forEach {
@@ -134,6 +139,10 @@ object Manager {
     private suspend fun awaitReady() {
         var n = 0
         while (!ready && initError == null && n < 120) { delay(500); n++ }
+    }
+
+    private fun useProxy(req: YoutubeDLRequest) {
+        if (LocalProxy.port != 0) req.addOption("--proxy", LocalProxy.url)
     }
 
     // ---------- links ----------
@@ -167,11 +176,15 @@ object Manager {
                 try {
                     val req = YoutubeDLRequest(l.url)
                     req.addOption("--no-playlist")
+                    useProxy(req)
                     val info = YoutubeDL.getInstance().getInfo(req)
                     l.title = info.title
                     l.thumb = info.thumbnail
                     l.uploader = info.uploader
                     l.duration = info.duration
+                    l.heights = try {
+                        info.formats?.mapNotNull { f -> f.height.takeIf { h -> h > 0 } }?.distinct()?.sortedDescending().orEmpty()
+                    } catch (_: Throwable) { emptyList() }
                     l.state = LState.READY
                     persist()
                     return
@@ -184,13 +197,13 @@ object Manager {
     }
 
     // ---------- downloads ----------
-    fun download(l: Link, q: Quality) {
+    fun download(l: Link) {
         links.remove(l); persist()
-        enqueue(Job(l, q).also { jobs.add(0, it) })
+        enqueue(Job(l, l.quality).also { jobs.add(0, it) })
     }
 
-    fun downloadAll(q: Quality) {
-        links.filter { it.state == LState.READY }.toList().forEach { download(it, q) }
+    fun downloadAll() {
+        links.filter { it.state == LState.READY }.toList().forEach { download(it) }
     }
 
     fun retry(job: Job) = enqueue(job)
@@ -234,20 +247,21 @@ object Manager {
             try {
                 val req = YoutubeDLRequest(job.link.url)
                 req.addOption("--no-playlist")
+                useProxy(req)
                 req.addOption("--no-mtime")
                 req.addOption("--no-cache-dir")
                 req.addOption("--retries", "10")
                 req.addOption("--fragment-retries", "10")
                 req.addOption("-N", "8")
                 req.addOption("-o", dir.absolutePath + "/%(title).80s.%(ext)s")
-                when (job.quality) {
-                    Quality.BEST -> { req.addOption("-f", "bv*+ba/b"); req.addOption("--merge-output-format", "mp4") }
-                    Quality.P1080, Quality.P720, Quality.P480 -> {
-                        val h = when (job.quality) { Quality.P1080 -> 1080; Quality.P720 -> 720; else -> 480 }
-                        req.addOption("-f", "bv*[height<=$h]+ba/b[height<=$h]/b")
+                val q = job.quality
+                when {
+                    q == 0 -> { req.addOption("-f", "bv*+ba/b"); req.addOption("--merge-output-format", "mp4") }
+                    q > 0 -> {
+                        req.addOption("-f", "bv*[height<=$q]+ba/b[height<=$q]/b")
                         req.addOption("--merge-output-format", "mp4")
                     }
-                    Quality.AUDIO -> { req.addOption("-x"); req.addOption("--audio-format", "mp3"); req.addOption("--audio-quality", "0") }
+                    else -> { req.addOption("-x"); req.addOption("--audio-format", "mp3"); req.addOption("--audio-quality", "0") }
                 }
                 YoutubeDL.getInstance().execute(req, job.id) { p, _, line ->
                     if (p >= 0f) job.progress = p / 100f
@@ -283,7 +297,10 @@ object Manager {
     private fun reason(e: Throwable): String {
         val msg = e.message.orEmpty()
         val line = msg.lines().lastOrNull { it.contains("ERROR") } ?: msg.lines().lastOrNull { it.isNotBlank() } ?: "Failed"
-        return line.replace(Regex("^ERROR:\\s*"), "").take(220)
+        val clean = line.replace(Regex("^ERROR:\\s*"), "")
+        if (clean.contains("reset by peer", true) || clean.contains("timed out", true) || clean.contains("Unable to download webpage", true))
+            return "Couldn't reach the site (connection reset). Tap Retry. Details: " + clean.take(110)
+        return clean.take(220)
     }
 
     private fun fail(job: Job, msg: String) {

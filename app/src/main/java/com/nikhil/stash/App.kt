@@ -19,6 +19,7 @@ class App : Application() {
         )
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                LocalProxy.start()
                 YoutubeDL.getInstance().init(this@App)
                 FFmpeg.getInstance().init(this@App)
                 Manager.ready = true

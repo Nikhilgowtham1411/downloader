@@ -4,14 +4,17 @@ import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.LruCache
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,46 +49,68 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.graphics.BitmapFactory
-import android.util.LruCache
-import androidx.compose.foundation.Image
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URL
 import java.text.DateFormat
 import java.util.Date
 
-private val Bg = Color(0xFF0B0C0F)
-private val Surface1 = Color(0xFF14161B)
-private val Surface2 = Color(0xFF1C1F26)
-private val Line = Color(0xFF262A33)
-private val TextMain = Color(0xFFE8EAF0)
-private val Muted = Color(0xFF8A90A0)
+private val Bg = Color(0xFF0A0B0E)
+private val Surface1 = Color(0xFF13151A)
+private val Surface2 = Color(0xFF1B1E25)
+private val Line = Color(0xFF242832)
+private val TextMain = Color(0xFFEDEFF4)
+private val Muted = Color(0xFF8B91A1)
 private val Accent = Color(0xFF8AB4FF)
 private val Bad = Color(0xFFFF8A8A)
+
+private val Dm = FontFamily(
+    Font(R.font.dmsans_regular, FontWeight.Normal),
+    Font(R.font.dmsans_medium, FontWeight.Medium),
+    Font(R.font.dmsans_semibold, FontWeight.SemiBold),
+    Font(R.font.dmsans_semibold, FontWeight.Bold)
+)
+
+private fun typography(): Typography {
+    val d = Typography()
+    fun TextStyle.f() = copy(fontFamily = Dm)
+    return d.copy(
+        displayLarge = d.displayLarge.f(), displayMedium = d.displayMedium.f(), displaySmall = d.displaySmall.f(),
+        headlineLarge = d.headlineLarge.f(), headlineMedium = d.headlineMedium.f(), headlineSmall = d.headlineSmall.f(),
+        titleLarge = d.titleLarge.f(), titleMedium = d.titleMedium.f(), titleSmall = d.titleSmall.f(),
+        bodyLarge = d.bodyLarge.f(), bodyMedium = d.bodyMedium.f(), bodySmall = d.bodySmall.f(),
+        labelLarge = d.labelLarge.f(), labelMedium = d.labelMedium.f(), labelSmall = d.labelSmall.f()
+    )
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,7 +121,8 @@ class MainActivity : ComponentActivity() {
                 colorScheme = darkColorScheme(
                     primary = Accent, onPrimary = Bg, background = Bg, surface = Surface1,
                     onSurface = TextMain, surfaceVariant = Surface2
-                )
+                ),
+                typography = typography()
             ) { Root() }
         }
     }
@@ -144,15 +171,15 @@ private fun Root() {
 
 @Composable
 private fun Title(text: String, sub: String) {
-    Column(Modifier.padding(top = 16.dp, bottom = 12.dp)) {
-        Text(text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
+    Column(Modifier.padding(top = 18.dp, bottom = 14.dp)) {
+        Text(text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
         Text(sub, fontSize = 13.sp, color = Muted)
     }
 }
 
 @Composable
 private fun Thumb(url: String?, modifier: Modifier, onClick: (() -> Unit)? = null) {
-    Box(modifier.clip(RoundedCornerShape(10.dp)).background(Surface2)
+    Box(modifier.clip(RoundedCornerShape(12.dp)).background(Surface2)
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
         val img by produceState<ImageBitmap?>(null, url) { value = if (url == null) null else Thumbs.get(url) }
         img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -163,8 +190,8 @@ private fun Thumb(url: String?, modifier: Modifier, onClick: (() -> Unit)? = nul
 private fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.clip(RoundedCornerShape(50)).background(if (selected) Accent else Surface2)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp)
-    ) { Text(text, fontSize = 12.sp, color = if (selected) Bg else Muted, fontWeight = FontWeight.Medium) }
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp)
+    ) { Text(text, fontSize = 13.sp, color = if (selected) Bg else Muted, fontWeight = FontWeight.Medium) }
 }
 
 @Composable
@@ -179,6 +206,8 @@ private fun fmtDur(s: Int): String =
 
 private fun fmtSize(b: Long): String =
     if (b >= 1_000_000_000) "%.1f GB".format(b / 1e9) else "%.1f MB".format(b / 1e6)
+
+private fun qLabel(q: Int) = when { q == 0 -> "Best"; q < 0 -> "MP3"; else -> "${q}p" }
 
 /** Opens the original page and lets the user pick which browser to use. */
 private fun openLink(ctx: Context, url: String) {
@@ -197,80 +226,88 @@ private val cardBorder = BorderStroke(1.dp, Line)
 private fun Home() {
     val ctx = LocalContext.current
     var text by remember { mutableStateOf("") }
-    var quality by remember { mutableStateOf(Quality.BEST) }
     val readyCount = Manager.links.count { it.state == LState.READY }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Title("Links", "${Manager.links.size} saved")
-        OutlinedTextField(
-            value = text, onValueChange = { text = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Paste one or many links", color = Muted) },
-            maxLines = 4, shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Accent, unfocusedBorderColor = Line,
-                focusedTextColor = TextMain, unfocusedTextColor = TextMain, cursorColor = Accent
+        Title("Links", if (Manager.links.isEmpty()) "Paste a link to get started" else "${Manager.links.size} saved")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = text, onValueChange = { text = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Paste link", color = Muted) },
+                maxLines = 3, shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Accent, unfocusedBorderColor = Line,
+                    focusedTextColor = TextMain, unfocusedTextColor = TextMain, cursorColor = Accent
+                )
             )
-        )
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(8.dp))
             Button(
-                onClick = { if (text.isNotBlank()) { Manager.addLinks(text); text = "" } },
-                shape = RoundedCornerShape(12.dp),
+                onClick = {
+                    if (text.isNotBlank()) { Manager.addLinks(text); text = "" }
+                    else {
+                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        Manager.addLinks(cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty())
+                    }
+                },
+                modifier = Modifier.height(56.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg)
-            ) { Text("Add") }
-            TextButton(onClick = {
-                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val t = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
-                Manager.addLinks(t)
-            }) { Text("Paste from clipboard", color = Accent) }
+            ) { Text(if (text.isBlank()) "Paste" else "Add", fontWeight = FontWeight.SemiBold) }
         }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) { Quality.values().forEach { q -> Pill(q.label, quality == q) { quality = q } } }
         if (readyCount > 1) {
-            TextButton(onClick = { Manager.downloadAll(quality) }) {
-                Text("Download all ($readyCount)", color = Accent)
-            }
+            TextButton(onClick = { Manager.downloadAll() }) { Text("Download all ($readyCount)", color = Accent) }
         }
-        if (Manager.links.isEmpty()) Empty("Saved links appear here")
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(Manager.links, key = { it.id }) { LinkCard(it, quality) }
+        Spacer(Modifier.height(8.dp))
+        if (Manager.links.isEmpty()) Empty("Nothing saved yet")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+            items(Manager.links, key = { it.id }) { LinkCard(it) }
         }
     }
 }
 
 @Composable
-private fun LinkCard(l: Link, q: Quality) {
+private fun LinkCard(l: Link) {
     val ctx = LocalContext.current
-    Card(colors = cardColors, border = cardBorder, shape = RoundedCornerShape(16.dp)) {
-        Row(Modifier.padding(12.dp)) {
-            Thumb(l.thumb, Modifier.width(120.dp).height(68.dp)) { openLink(ctx, l.url) }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(l.title ?: Manager.host(l.url), color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val meta = listOfNotNull(fmtDur(l.duration).ifEmpty { null }, l.uploader).joinToString("  ·  ")
-                if (meta.isNotEmpty()) Text(meta, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(l.url, color = Accent, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable { openLink(ctx, l.url) }.padding(vertical = 2.dp))
-                when (l.state) {
-                    LState.FETCHING -> Text("Loading preview…", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                    LState.ERROR -> Text(l.error, color = Bad, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp))
-                    else -> {}
+    Card(colors = cardColors, border = cardBorder, shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Box {
+                Thumb(l.thumb, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) { openLink(ctx, l.url) }
+                if (l.duration > 0) Box(
+                    Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xCC000000)).padding(horizontal = 6.dp, vertical = 2.dp)
+                ) { Text(fmtDur(l.duration), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium) }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(l.title ?: Manager.host(l.url), color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            l.uploader?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 1) }
+            Text(l.url, color = Accent, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { openLink(ctx, l.url) }.padding(vertical = 3.dp))
+            when (l.state) {
+                LState.FETCHING -> Text("Loading preview…", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                LState.ERROR -> Text(l.error, color = Bad, fontSize = 12.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp))
+                LState.READY -> {}
+            }
+            if (l.state == LState.READY) {
+                Spacer(Modifier.height(8.dp))
+                val opts = buildList { add(0); l.heights.filter { it >= 240 }.take(5).forEach { add(it) }; add(-1) }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    opts.forEach { q -> Pill(qLabel(q), l.quality == q) { l.quality = q } }
                 }
-                Row(Modifier.padding(top = 4.dp)) {
-                    TextButton(onClick = { Manager.download(l, q) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Text("Download", color = Accent)
-                    }
-                    if (l.state == LState.ERROR) TextButton(onClick = { Manager.refetch(l) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Text("Retry", color = Muted)
-                    }
-                    TextButton(onClick = { Manager.removeLink(l) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Text("Remove", color = Muted)
-                    }
-                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = { Manager.download(l) },
+                    enabled = l.state != LState.FETCHING,
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg)
+                ) { Text("Download", fontWeight = FontWeight.SemiBold) }
+                if (l.state == LState.ERROR) TextButton(onClick = { Manager.refetch(l) }) { Text("Retry", color = Accent) }
+                TextButton(onClick = { Manager.removeLink(l) }) { Text("Remove", color = Muted) }
             }
         }
     }
@@ -281,8 +318,8 @@ private fun LinkCard(l: Link, q: Quality) {
 @Composable
 private fun DownloadingTab() {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Title("Downloading", "${Manager.jobs.size} in progress")
-        if (Manager.jobs.isEmpty()) Empty("Nothing downloading")
+        Title("Downloading", if (Manager.jobs.isEmpty()) "Nothing in progress" else "${Manager.jobs.size} in progress")
+        if (Manager.jobs.isEmpty()) Empty("Downloads you start show up here")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
             items(Manager.jobs, key = { it.id }) { JobCard(it) }
         }
@@ -292,12 +329,13 @@ private fun DownloadingTab() {
 @Composable
 private fun JobCard(j: Job) {
     val ctx = LocalContext.current
-    Card(colors = cardColors, border = cardBorder, shape = RoundedCornerShape(16.dp)) {
+    Card(colors = cardColors, border = cardBorder, shape = RoundedCornerShape(18.dp)) {
         Row(Modifier.padding(12.dp)) {
-            Thumb(j.link.thumb, Modifier.width(96.dp).height(54.dp)) { openLink(ctx, j.link.url) }
+            Thumb(j.link.thumb, Modifier.width(104.dp).height(58.dp)) { openLink(ctx, j.link.url) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(j.title, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(qLabel(j.quality), color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
                 when (j.status) {
                     Status.QUEUED, Status.RUNNING -> {
@@ -313,7 +351,7 @@ private fun JobCard(j: Job) {
                         }
                     }
                     Status.FAILED -> {
-                        Text(j.message, color = Bad, fontSize = 12.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        Text(j.message, color = Bad, fontSize = 12.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
                         Row {
                             TextButton(onClick = { Manager.retry(j) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Retry", color = Accent) }
                             TextButton(onClick = { Manager.removeJob(j) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Remove", color = Muted) }
@@ -338,13 +376,13 @@ private fun JobCard(j: Job) {
 private fun DownloadedTab() {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Title("Downloaded", "${Manager.done.size} files")
+        Title("Downloaded", if (Manager.done.isEmpty()) "Nothing yet" else "${Manager.done.size} files")
         if (Manager.done.isEmpty()) Empty("Finished downloads appear here")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
             items(Manager.done, key = { it.id }) { d ->
-                Card(colors = cardColors, border = cardBorder, shape = RoundedCornerShape(16.dp)) {
+                Card(colors = cardColors, border = cardBorder, shape = RoundedCornerShape(18.dp)) {
                     Row(Modifier.padding(12.dp)) {
-                        Thumb(d.thumb, Modifier.width(96.dp).height(54.dp))
+                        Thumb(d.thumb, Modifier.width(104.dp).height(58.dp))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(d.title, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -368,19 +406,26 @@ private fun DownloadedTab() {
     }
 }
 
-/** Tiny in-memory thumbnail loader: fetches the preview image straight from the site's CDN. */
+/** Tiny in-memory thumbnail loader (goes through the same in-app proxy so blocked networks still work). */
 private object Thumbs {
     private val cache = LruCache<String, ImageBitmap>(60)
     suspend fun get(url: String): ImageBitmap? {
         cache.get(url)?.let { return it }
         return withContext(Dispatchers.IO) {
-            try {
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 10000; c.readTimeout = 10000
-                c.setRequestProperty("User-Agent", "Mozilla/5.0")
-                val bmp = c.inputStream.use { BitmapFactory.decodeStream(it) }
-                bmp?.asImageBitmap()?.also { cache.put(url, it) }
-            } catch (_: Throwable) { null }
+            for (viaProxy in listOf(true, false)) {
+                try {
+                    val u = URL(url)
+                    val c = if (viaProxy && LocalProxy.port != 0)
+                        u.openConnection(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", LocalProxy.port))) as HttpURLConnection
+                    else u.openConnection() as HttpURLConnection
+                    c.connectTimeout = 10000; c.readTimeout = 10000
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0")
+                    val bmp = c.inputStream.use { BitmapFactory.decodeStream(it) }
+                    val ib = bmp?.asImageBitmap()
+                    if (ib != null) { cache.put(url, ib); return@withContext ib }
+                } catch (_: Throwable) {}
+            }
+            null
         }
     }
 }
