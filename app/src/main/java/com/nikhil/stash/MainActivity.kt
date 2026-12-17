@@ -151,8 +151,9 @@ private fun Title(text: String, sub: String) {
 }
 
 @Composable
-private fun Thumb(url: String?, modifier: Modifier) {
-    Box(modifier.clip(RoundedCornerShape(10.dp)).background(Surface2)) {
+private fun Thumb(url: String?, modifier: Modifier, onClick: (() -> Unit)? = null) {
+    Box(modifier.clip(RoundedCornerShape(10.dp)).background(Surface2)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
         val img by produceState<ImageBitmap?>(null, url) { value = if (url == null) null else Thumbs.get(url) }
         img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
@@ -178,6 +179,14 @@ private fun fmtDur(s: Int): String =
 
 private fun fmtSize(b: Long): String =
     if (b >= 1_000_000_000) "%.1f GB".format(b / 1e9) else "%.1f MB".format(b / 1e6)
+
+/** Opens the original page and lets the user pick which browser to use. */
+private fun openLink(ctx: Context, url: String) {
+    try {
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        ctx.startActivity(Intent.createChooser(i, "Open with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Throwable) {}
+}
 
 private val cardColors @Composable get() = CardDefaults.cardColors(containerColor = Surface1)
 private val cardBorder = BorderStroke(1.dp, Line)
@@ -233,15 +242,18 @@ private fun Home() {
 
 @Composable
 private fun LinkCard(l: Link, q: Quality) {
+    val ctx = LocalContext.current
     Card(colors = cardColors, border = cardBorder, shape = RoundedCornerShape(16.dp)) {
         Row(Modifier.padding(12.dp)) {
-            Thumb(l.thumb, Modifier.width(120.dp).height(68.dp))
+            Thumb(l.thumb, Modifier.width(120.dp).height(68.dp)) { openLink(ctx, l.url) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(l.title ?: Manager.host(l.url), color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val meta = listOfNotNull(fmtDur(l.duration).ifEmpty { null }, l.uploader, Manager.host(l.url)).joinToString("  ·  ")
-                Text(meta, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val meta = listOfNotNull(fmtDur(l.duration).ifEmpty { null }, l.uploader).joinToString("  ·  ")
+                if (meta.isNotEmpty()) Text(meta, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(l.url, color = Accent, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { openLink(ctx, l.url) }.padding(vertical = 2.dp))
                 when (l.state) {
                     LState.FETCHING -> Text("Loading preview…", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     LState.ERROR -> Text(l.error, color = Bad, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -279,9 +291,10 @@ private fun DownloadingTab() {
 
 @Composable
 private fun JobCard(j: Job) {
+    val ctx = LocalContext.current
     Card(colors = cardColors, border = cardBorder, shape = RoundedCornerShape(16.dp)) {
         Row(Modifier.padding(12.dp)) {
-            Thumb(j.link.thumb, Modifier.width(96.dp).height(54.dp))
+            Thumb(j.link.thumb, Modifier.width(96.dp).height(54.dp)) { openLink(ctx, j.link.url) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(j.title, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
