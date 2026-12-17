@@ -16,6 +16,12 @@ import java.io.File
 class EngineTest {
     @Test
     fun engineInfoAndDownload() {
+        try { run() } catch (e: Throwable) {
+            throw AssertionError("STASH_FAIL " + (e.message ?: "").replace("\n", " ## ").take(3000))
+        }
+    }
+
+    private fun run() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         YoutubeDL.getInstance().init(ctx)
         FFmpeg.getInstance().init(ctx)
