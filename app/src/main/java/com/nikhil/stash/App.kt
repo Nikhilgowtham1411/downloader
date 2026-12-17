@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        Manager.load(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW)
@@ -22,7 +23,7 @@ class App : Application() {
                 FFmpeg.getInstance().init(this@App)
                 Manager.ready = true
                 // keep extractors fresh so sites keep working
-                try { YoutubeDL.getInstance().updateYoutubeDL(this@App) } catch (_: Throwable) {}
+                Manager.updateEngine()
             } catch (e: Throwable) {
                 Manager.initError = e.message ?: "init failed"
             }
