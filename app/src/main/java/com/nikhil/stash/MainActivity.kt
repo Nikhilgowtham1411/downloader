@@ -64,7 +64,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.DateFormat
 import java.util.Date
 
@@ -144,7 +153,8 @@ private fun Title(text: String, sub: String) {
 @Composable
 private fun Thumb(url: String?, modifier: Modifier) {
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(Surface2)) {
-        if (url != null) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        val img by produceState<ImageBitmap?>(null, url) { value = if (url == null) null else Thumbs.get(url) }
+        img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }
 
@@ -341,6 +351,23 @@ private fun DownloadedTab() {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Tiny in-memory thumbnail loader: fetches the preview image straight from the site's CDN. */
+private object Thumbs {
+    private val cache = LruCache<String, ImageBitmap>(60)
+    suspend fun get(url: String): ImageBitmap? {
+        cache.get(url)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            try {
+                val c = URL(url).openConnection() as HttpURLConnection
+                c.connectTimeout = 10000; c.readTimeout = 10000
+                c.setRequestProperty("User-Agent", "Mozilla/5.0")
+                val bmp = c.inputStream.use { BitmapFactory.decodeStream(it) }
+                bmp?.asImageBitmap()?.also { cache.put(url, it) }
+            } catch (_: Throwable) { null }
         }
     }
 }
